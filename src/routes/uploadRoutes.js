@@ -9,11 +9,23 @@ if (!fs.existsSync(uploadsDir)) {
   fs.mkdirSync(uploadsDir, { recursive: true });
 }
 
-// Helper to check and configure Cloudinary with fallback to permanent Cloudinary bucket
+// Helper to check and configure Cloudinary
+const getCloudinaryConfig = () => {
+  const envCloud = process.env.CLOUDINARY_CLOUD_NAME?.trim();
+  const envKey = process.env.CLOUDINARY_API_KEY?.trim();
+  const envSecret = process.env.CLOUDINARY_API_SECRET?.trim();
+
+  // Never mix partial env vars with old fallback credentials
+  const hasAnyEnv = Boolean(envCloud || envKey || envSecret);
+  const cloud_name = hasAnyEnv ? envCloud : 'mcsohx4p';
+  const api_key = hasAnyEnv ? envKey : '144468212154918';
+  const api_secret = hasAnyEnv ? envSecret : 'vcJaB4mAbLNXFcoqeoZAOCyMJxk';
+
+  return { cloud_name, api_key, api_secret, hasAnyEnv };
+};
+
 const isCloudinaryConfigured = () => {
-  const cloud_name = (process.env.CLOUDINARY_CLOUD_NAME || 'mcsohx4p').trim();
-  const api_key = (process.env.CLOUDINARY_API_KEY || '144468212154918').trim();
-  const api_secret = (process.env.CLOUDINARY_API_SECRET || 'vcJaB4mAbLNXFcoqeoZAOCyMJxk').trim();
+  const { cloud_name, api_key, api_secret } = getCloudinaryConfig();
 
   if (
     cloud_name &&

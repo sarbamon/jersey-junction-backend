@@ -22,6 +22,9 @@ const contactRoutes = require('./routes/contactRoutes');
 
 const app = express();
 
+// Trust reverse proxy (Hostinger / Nginx / Cloudflare) for accurate client IP & rate limiting
+app.set('trust proxy', 1);
+
 // Security headers
 app.use(
   helmet({
