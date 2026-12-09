@@ -5,6 +5,7 @@ const Category = require('../models/Category');
 const Order = require('../models/Order');
 const { protect, authorize, authorizePermission } = require('../middleware/auth');
 const settingsRoutes = require('./settingsRoutes');
+const { deleteFromCloudinary } = require('../utils/cloudinaryHelper');
 
 const router = express.Router();
 
@@ -439,11 +440,11 @@ const updateProductHandler = async (req, res, next) => {
     const query = isObjectId ? { _id: req.params.id } : { slug: req.params.id };
 
     const updateData = { ...req.body };
+    const prevProduct = await Product.findOne(query).select('image images slug').lean();
 
     if (updateData.slug || updateData.name) {
-      const existingProduct = await Product.findOne(query);
-      if (existingProduct) {
-        let baseSlug = (updateData.slug || updateData.name || existingProduct.slug)
+      if (prevProduct) {
+        let baseSlug = (updateData.slug || updateData.name || prevProduct.slug)
           .toLowerCase()
           .replace(/[^a-z0-9]+/g, '-')
           .replace(/(^-|-$)+/g, '');
@@ -451,7 +452,7 @@ const updateProductHandler = async (req, res, next) => {
 
         let finalSlug = baseSlug;
         let counter = 2;
-        while (await Product.exists({ slug: finalSlug, _id: { $ne: existingProduct._id } })) {
+        while (await Product.exists({ slug: finalSlug, _id: { $ne: prevProduct._id } })) {
           finalSlug = `${baseSlug}-${counter}`;
           counter++;
         }
@@ -518,6 +519,24 @@ const updateProductHandler = async (req, res, next) => {
 
     if (!product) {
       return res.status(404).json({ success: false, error: 'Product not found' });
+    }
+
+    // Delete any removed photos from Cloudinary
+    if (prevProduct && (updateData.image !== undefined || updateData.images !== undefined)) {
+      const oldUrls = [
+        prevProduct.image,
+        ...(Array.isArray(prevProduct.images) ? prevProduct.images : []),
+      ].filter(Boolean);
+      const newUrls = new Set(
+        [
+          product.image,
+          ...(Array.isArray(product.images) ? product.images : []),
+        ].filter(Boolean)
+      );
+      const removedUrls = oldUrls.filter((u) => !newUrls.has(u));
+      if (removedUrls.length > 0) {
+        deleteFromCloudinary(removedUrls).catch(() => {});
+      }
     }
 
     res.status(200).json({
@@ -605,7 +624,17 @@ router.post('/bulk-delete', protect, authorizePermission('products'), async (req
       ]
     };
 
+    const productsToDelete = await Product.find(query).select('image images').lean();
     const result = await Product.deleteMany(query);
+
+    const urlsToDelete = productsToDelete.flatMap((p) => [
+      p.image,
+      ...(Array.isArray(p.images) ? p.images : []),
+    ]);
+    if (urlsToDelete.length > 0) {
+      deleteFromCloudinary(urlsToDelete).catch(() => {});
+    }
+
     res.status(200).json({
       success: true,
       count: result.deletedCount,
@@ -629,6 +658,14 @@ router.delete('/:id', protect, authorizePermission('products'), async (req, res,
 
     if (!product) {
       return res.status(200).json({ success: true, message: 'Product already deleted or not found' });
+    }
+
+    const urlsToDelete = [
+      product.image,
+      ...(Array.isArray(product.images) ? product.images : []),
+    ].filter(Boolean);
+    if (urlsToDelete.length > 0) {
+      deleteFromCloudinary(urlsToDelete).catch(() => {});
     }
 
     res.status(200).json({

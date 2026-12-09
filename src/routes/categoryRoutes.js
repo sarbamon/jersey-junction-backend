@@ -2,6 +2,7 @@ const express = require('express');
 const router = express.Router();
 const Category = require('../models/Category');
 const Product = require('../models/Product');
+const { deleteFromCloudinary } = require('../utils/cloudinaryHelper');
 
 // In-memory cache for ultra-fast responses
 let cachedActiveCategories = null;
@@ -121,9 +122,14 @@ router.put('/:id', async (req, res) => {
     }
 
     const oldName = category.name;
+    const oldImage = category.image;
     const newName = req.body.name && req.body.name.trim();
 
     category = await Category.findByIdAndUpdate(category._id, req.body, { new: true, runValidators: true });
+
+    if (oldImage && category.image && oldImage !== category.image) {
+      deleteFromCloudinary(oldImage).catch(() => {});
+    }
 
     // If category was renamed, synchronize all products assigned to the old category name
     if (newName && oldName && newName.toLowerCase() !== oldName.toLowerCase()) {
@@ -160,8 +166,14 @@ router.post('/bulk-delete', async (req, res) => {
       ]
     };
 
+    const categoriesToDelete = await Category.find(query).select('image').lean();
     const result = await Category.deleteMany(query);
     invalidateCategoryCache();
+
+    const urlsToDelete = categoriesToDelete.map(c => c.image).filter(Boolean);
+    if (urlsToDelete.length > 0) {
+      deleteFromCloudinary(urlsToDelete).catch(() => {});
+    }
     res.json({
       success: true,
       count: result.deletedCount,
@@ -197,6 +209,9 @@ router.delete('/:id', async (req, res) => {
       return res.status(200).json({ success: true, message: 'Category already deleted or not found' });
     }
     await Category.findByIdAndDelete(category._id);
+    if (category.image) {
+      deleteFromCloudinary(category.image).catch(() => {});
+    }
     invalidateCategoryCache();
     res.json({ success: true, message: 'Category deleted successfully' });
   } catch (error) {

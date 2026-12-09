@@ -1,48 +1,17 @@
 const express = require('express');
 const router = express.Router();
-const cloudinary = require('cloudinary').v2;
 const fs = require('fs');
 const path = require('path');
+const {
+  cloudinary,
+  configureCloudinary,
+  deleteFromCloudinary,
+} = require('../utils/cloudinaryHelper');
 
 const uploadsDir = path.join(__dirname, '../../public/uploads');
 if (!fs.existsSync(uploadsDir)) {
   fs.mkdirSync(uploadsDir, { recursive: true });
 }
-
-// Helper to check and configure Cloudinary
-const getCloudinaryConfig = () => {
-  const envCloud = process.env.CLOUDINARY_CLOUD_NAME?.trim();
-  const envKey = process.env.CLOUDINARY_API_KEY?.trim();
-  const envSecret = process.env.CLOUDINARY_API_SECRET?.trim();
-
-  // Never mix partial env vars with old fallback credentials
-  const hasAnyEnv = Boolean(envCloud || envKey || envSecret);
-  const cloud_name = hasAnyEnv ? envCloud : 'mcsohx4p';
-  const api_key = hasAnyEnv ? envKey : '144468212154918';
-  const api_secret = hasAnyEnv ? envSecret : 'vcJaB4mAbLNXFcoqeoZAOCyMJxk';
-
-  return { cloud_name, api_key, api_secret, hasAnyEnv };
-};
-
-const isCloudinaryConfigured = () => {
-  const { cloud_name, api_key, api_secret } = getCloudinaryConfig();
-
-  if (
-    cloud_name &&
-    api_key &&
-    api_secret &&
-    cloud_name !== 'your_cloud_name' &&
-    api_key !== 'your_api_key'
-  ) {
-    cloudinary.config({
-      cloud_name,
-      api_key,
-      api_secret,
-    });
-    return true;
-  }
-  return false;
-};
 
 // POST /api/upload - Upload product image to Cloudinary or local disk
 router.post('/', async (req, res, next) => {
@@ -53,7 +22,7 @@ router.post('/', async (req, res, next) => {
       return res.status(400).json({ success: false, message: 'Image data or URL is required' });
     }
 
-    if (isCloudinaryConfigured()) {
+    if (configureCloudinary()) {
       const uploadResponse = await cloudinary.uploader.upload(image, {
         folder: folder || 'jerseyjunction_uploads',
         resource_type: 'auto',
@@ -114,6 +83,36 @@ router.post('/', async (req, res, next) => {
     });
   }
 });
+
+// DELETE /api/upload or POST /api/upload/delete - Delete image(s) from Cloudinary
+const deleteUploadHandler = async (req, res) => {
+  try {
+    const { url, urls } = req.body || {};
+    const targets = [];
+    if (url) targets.push(url);
+    if (Array.isArray(urls)) targets.push(...urls);
+
+    if (targets.length === 0) {
+      return res.status(400).json({ success: false, message: 'Image URL is required' });
+    }
+
+    const result = await deleteFromCloudinary(targets);
+    return res.status(200).json({
+      success: true,
+      ...result,
+      message: 'Cloudinary image cleanup completed',
+    });
+  } catch (error) {
+    console.error('Delete upload error:', error);
+    return res.status(500).json({
+      success: false,
+      message: error.message || 'Image deletion failed',
+    });
+  }
+};
+
+router.delete('/', deleteUploadHandler);
+router.post('/delete', deleteUploadHandler);
 
 module.exports = router;
 

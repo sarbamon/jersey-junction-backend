@@ -1,6 +1,7 @@
 const express = require('express');
 const router = express.Router();
 const Banner = require('../models/Banner');
+const { deleteFromCloudinary } = require('../utils/cloudinaryHelper');
 
 const DEFAULT_BANNERS = [
   {
@@ -119,12 +120,16 @@ router.post('/', async (req, res) => {
 // PUT update banner
 router.put('/:id', async (req, res) => {
   try {
+    const prevBanner = await Banner.findById(req.params.id).select('imageUrl').lean();
     const banner = await Banner.findByIdAndUpdate(req.params.id, req.body, {
       new: true,
       runValidators: true,
     });
     if (!banner) {
       return res.status(404).json({ success: false, message: 'Banner not found' });
+    }
+    if (prevBanner?.imageUrl && banner.imageUrl && prevBanner.imageUrl !== banner.imageUrl) {
+      deleteFromCloudinary(prevBanner.imageUrl).catch(() => {});
     }
     invalidateBannerCache();
     res.json({ success: true, data: banner });
@@ -139,6 +144,9 @@ router.delete('/:id', async (req, res) => {
     const banner = await Banner.findByIdAndDelete(req.params.id);
     if (!banner) {
       return res.status(404).json({ success: false, message: 'Banner not found' });
+    }
+    if (banner.imageUrl) {
+      deleteFromCloudinary(banner.imageUrl).catch(() => {});
     }
     invalidateBannerCache();
     res.json({ success: true, message: 'Banner removed' });
